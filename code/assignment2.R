@@ -633,3 +633,150 @@ ggsave(
 # Verify saved file
 
 file.exists("figures/Figure2b_Country_Profiles.svg")
+
+
+# Question 3: Germany GDP per capita (1950–2022)
+
+germany <- mpd %>%
+  filter(countrycode == "DEU",
+         year >= 1950,
+         year <= 2022) %>%
+  arrange(year)
+
+# Display Germany's data
+print(germany)
+
+# Check the first and last observations
+head(germany)
+tail(germany)
+
+# Check missing values
+sum(is.na(germany$gdppc))
+
+
+# Calculate annual GDP per capita growth
+
+germany <- germany %>%
+  mutate(
+    annual_growth = (gdppc / lag(gdppc) - 1) * 100
+  )
+
+# Calculate average annual growth rate
+average_growth <- mean(germany$annual_growth, na.rm = TRUE)
+
+# Display result
+print(round(average_growth, 2))
+
+# Question 3a: GDP per capita (Linear Scale)
+
+p3a <- ggplot(germany, aes(x = year, y = gdppc)) +
+  geom_line(color = "blue", linewidth = 0.8) +
+  labs(
+    title = "Germany GDP per Capita (1950–2022)",
+    x = "Year",
+    y = "GDP per Capita"
+  ) +
+  theme_minimal()
+
+print(p3a)
+
+# Save graph
+ggsave(
+  "figures/Figure3a_Germany_Linear.svg",
+  plot = p3a,
+  width = 9,
+  height = 5
+)
+
+
+# Question 3b: GDP per capita (Logarithmic Scale)
+
+p3b <- ggplot(germany, aes(x = year, y = gdppc)) +
+  geom_line(color = "red", linewidth = 0.8) +
+  scale_y_log10() +
+  labs(
+    title = "Germany GDP per Capita (Log Scale), 1950–2022",
+    x = "Year",
+    y = "GDP per Capita (Log Scale)"
+  ) +
+  theme_minimal()
+
+print(p3b)
+
+# Save graph
+ggsave(
+  "figures/Figure3b_Germany_Log.svg",
+  plot = p3b,
+  width = 9,
+  height = 5
+)
+
+# Question 3c: GDP per capita Index (1950 = 100)
+
+base_gdp <- germany$gdppc[germany$year == 1950]
+
+germany <- germany %>%
+  mutate(gdp_index = (gdppc / base_gdp) * 100)
+
+p3c <- ggplot(germany, aes(x = year, y = gdp_index)) +
+  geom_line(color = "darkgreen", linewidth = 0.8) +
+  labs(
+    title = "Germany GDP per Capita Index (1950 = 100)",
+    x = "Year",
+    y = "GDP per Capita Index"
+  ) +
+  theme_minimal()
+
+print(p3c)
+
+# Save graph
+ggsave(
+  "figures/Figure3c_Germany_Index.svg",
+  plot = p3c,
+  width = 9,
+  height = 5
+)
+
+# Question 3d: Log GDP per capita, Moving Average and HP Trend
+
+# Calculate log GDP per capita
+germany$log_gdp <- log(germany$gdppc)
+
+# Calculate centered 5-year moving average
+germany$moving_avg <- (
+  dplyr::lag(germany$log_gdp, 2) +
+    dplyr::lag(germany$log_gdp, 1) +
+    germany$log_gdp +
+    dplyr::lead(germany$log_gdp, 1) +
+    dplyr::lead(germany$log_gdp, 2)
+) / 5
+
+# Calculate HP trend (lambda = 100)
+hp_result <- hpfilter(germany$log_gdp, freq = 100, type = "lambda")
+
+germany$hp_trend <- as.numeric(hp_result$trend)
+
+# Create graph
+p3d <- ggplot(germany, aes(x = year)) +
+  geom_line(aes(y = log_gdp, color = "Actual Log GDP")) +
+  geom_line(aes(y = moving_avg, color = "5-Year Moving Average"),
+            linewidth = 0.9, na.rm = TRUE) +
+  geom_line(aes(y = hp_trend, color = "HP Trend"),
+            linewidth = 1) +
+  labs(
+    title = "Germany Log GDP per Capita with Moving Average and HP Trend",
+    x = "Year",
+    y = "Log GDP per Capita",
+    color = "Series"
+  ) +
+  theme_minimal()
+
+print(p3d)
+
+# Save graph
+ggsave(
+  "figures/Figure3d_Germany_HP_Trend.svg",
+  plot = p3d,
+  width = 9,
+  height = 5
+)
