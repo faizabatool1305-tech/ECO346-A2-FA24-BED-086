@@ -780,3 +780,291 @@ ggsave(
   width = 9,
   height = 5
 )
+
+# ==========================================
+# QUESTION 4: WORLD GDP TRAJECTORIES
+# ==========================================
+
+# Read Maddison Project Database directly from GitHub
+
+mpd_q4_raw <- read.csv(
+  "https://raw.githubusercontent.com/rafi-amiruddin/DVTE/main/data/mpd2023.csv"
+)
+
+# Check column names
+names(mpd_q4_raw)
+
+# View first six rows
+head(mpd_q4_raw)
+
+# Question 4: Prepare balanced panel
+
+# Keep years 1950 to 2022 and remove excluded countries
+panel_data <- subset(
+  mpd_q4_raw,
+  year >= 1950 & year <= 2022 &
+    !countrycode %in% c("RUS", "SUN", "CSK", "YUG") &
+    !is.na(gdppc)
+)
+
+# Count unique years available for each country
+year_counts <- tapply(
+  panel_data$year,
+  panel_data$countrycode,
+  function(x) length(unique(x))
+)
+
+# Keep countries with all 73 years
+valid_countries <- names(year_counts[year_counts == 73])
+
+# Create final balanced dataset
+panel141 <- panel_data[
+  panel_data$countrycode %in% valid_countries,
+]
+
+# Check results
+length(unique(panel141$countrycode))
+length(unique(panel141$year))
+nrow(panel141)
+
+# QUESTION 4 - FIGURE 4a
+# GDP per capita trajectories of 141 countries
+
+library(ggplot2)
+
+# Assigned countries
+my_countries <- c("DEU", "CRI", "LKA", "GTM", "TCD", "PAK")
+
+# Create graph
+figure4a <- ggplot(panel141,
+                   aes(x = year, y = gdppc,
+                       group = countrycode)) +
+  
+  # Background trajectories of all countries
+  geom_line(color = "grey75", alpha = 0.5) +
+  
+  # Highlight assigned countries
+  geom_line(
+    data = subset(panel141, countrycode %in% my_countries),
+    aes(color = country),
+    linewidth = 1
+  ) +
+  
+  labs(
+    title = "GDP per Capita Trajectories: 141 Countries",
+    subtitle = "1950–2022 | Assigned countries highlighted",
+    x = "Year",
+    y = "GDP per capita",
+    color = "Assigned Countries"
+  ) +
+  
+  theme_minimal()
+
+# Display graph
+print(figure4a)
+
+# Save graph
+ggsave(
+  "figures/Figure4a_World_Trajectories.svg",
+  plot = figure4a,
+  width = 12,
+  height = 7
+)
+
+# QUESTION 4 - FIGURE 4b
+# Event-time graph around GDP per capita doubling year
+
+# Assigned countries
+my_countries <- c("DEU", "CRI", "LKA", "GTM", "TCD", "PAK")
+
+# Extract assigned countries
+event_data <- subset(
+  panel141,
+  countrycode %in% my_countries
+)
+
+# Find each country's first year and GDP per capita doubling year
+doubling_info <- do.call(
+  rbind,
+  lapply(my_countries, function(code) {
+    
+    country_data <- subset(
+      event_data,
+      countrycode == code
+    )
+    
+    country_data <- country_data[order(country_data$year), ]
+    
+    base_gdp <- country_data$gdppc[1]
+    
+    doubling_year <- min(
+      country_data$year[country_data$gdppc >= 2 * base_gdp],
+      na.rm = TRUE
+    )
+    
+    data.frame(
+      countrycode = code,
+      country = country_data$country[1],
+      doubling_year = doubling_year
+    )
+  })
+)
+
+# Display doubling years
+print(doubling_info)
+
+# Create event time variable
+event_data$event_time <- NA
+
+for (i in 1:nrow(doubling_info)) {
+  
+  code <- doubling_info$countrycode[i]
+  double_year <- doubling_info$doubling_year[i]
+  
+  event_data$event_time[
+    event_data$countrycode == code
+  ] <- event_data$year[
+    event_data$countrycode == code
+  ] - double_year
+}
+
+# Keep 20 years before and after doubling
+event_data <- subset(
+  event_data,
+  event_time >= -20 & event_time <= 20
+)
+
+# Calculate average GDP per capita relative to doubling year
+event_data$relative_gdp <- NA
+
+for (code in my_countries) {
+  
+  base <- subset(
+    panel141,
+    countrycode == code &
+      year == doubling_info$doubling_year[
+        doubling_info$countrycode == code
+      ]
+  )$gdppc
+  
+  event_data$relative_gdp[
+    event_data$countrycode == code
+  ] <- event_data$gdppc[
+    event_data$countrycode == code
+  ] / base * 100
+}
+
+# Create graph
+figure4b <- ggplot(
+  event_data,
+  aes(
+    x = event_time,
+    y = relative_gdp,
+    color = country
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "GDP per Capita Around the Doubling Year",
+    subtitle = "Event time: 20 years before and after doubling",
+    x = "Years from Doubling Year",
+    y = "GDP per Capita (Doubling Year = 100)",
+    color = "Country"
+  ) +
+  theme_minimal()
+
+# Display graph
+print(figure4b)
+
+# Save graph
+ggsave(
+  "figures/Figure4b_Event_Time.svg",
+  plot = figure4b,
+  width = 12,
+  height = 7
+)
+
+# QUESTION 4 - FIGURE 4c
+# Sigma Convergence
+
+# Calculate log GDP per capita
+panel141$log_gdppc <- log(panel141$gdppc)
+
+# Calculate standard deviation for six assigned countries
+six_country_data <- subset(
+  panel141,
+  countrycode %in% my_countries
+)
+
+six_sd <- aggregate(
+  log_gdppc ~ year,
+  data = six_country_data,
+  FUN = sd
+)
+
+names(six_sd)[2] <- "Six_Countries"
+
+# Calculate standard deviation for all 141 countries
+all_sd <- aggregate(
+  log_gdppc ~ year,
+  data = panel141,
+  FUN = sd
+)
+
+names(all_sd)[2] <- "All_141_Countries"
+
+# Combine both results
+sigma_data <- merge(
+  six_sd,
+  all_sd,
+  by = "year"
+)
+
+# Display 1950 and 2022 values
+print(sigma_data[
+  sigma_data$year %in% c(1950, 2022),
+])
+
+# Reshape data for graph
+sigma_long <- rbind(
+  data.frame(
+    year = sigma_data$year,
+    group = "Six Assigned Countries",
+    sd = sigma_data$Six_Countries
+  ),
+  data.frame(
+    year = sigma_data$year,
+    group = "All 141 Countries",
+    sd = sigma_data$All_141_Countries
+  )
+)
+
+# Create graph
+figure4c <- ggplot(
+  sigma_long,
+  aes(x = year, y = sd, color = group)
+) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Sigma Convergence: GDP per Capita",
+    subtitle = "Six Assigned Countries vs All 141 Countries",
+    x = "Year",
+    y = "Standard Deviation of Log GDP per Capita",
+    color = "Country Group"
+  ) +
+  theme_minimal()
+
+# Display graph
+print(figure4c)
+
+# Save graph
+ggsave(
+  "figures/Figure4c_Sigma_Convergence.svg",
+  plot = figure4c,
+  width = 12,
+  height = 7
+)
